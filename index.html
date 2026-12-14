@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>肌肉力量模型 Muscle Force–Length</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#1a0f14;color:#f7e9ee;line-height:1.55}
+header{padding:22px 16px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,40px)}h1 span{display:block;font-size:.48em;color:#f0a3b8;letter-spacing:.08em}
+.sub{color:#dcbcc6;max-width:780px}.badge{display:inline-block;background:#3d1622;border:1px solid #8a3a52;border-radius:999px;padding:2px 10px;font-size:13px;color:#ffc7d4}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+@media(min-width:880px){main{grid-template-columns:340px 1fr}.wide{grid-column:1/-1}}
+.card{background:#26141c;border:1px solid #4d2434;border-radius:16px;padding:16px;box-shadow:0 8px 28px rgba(0,0,0,.3)}
+h2{margin:0 0 10px;font-size:18px;color:#ffc7d4}label{display:block;font-size:14px;margin:12px 0 2px}
+label output{float:right;font-weight:700;color:#ffe58a}input[type=range]{width:100%;accent-color:#e5537a;height:28px}
+button{font:inherit;border-radius:10px;border:1px solid #8a3a52;background:#3d1622;color:#f7e9ee;padding:9px 12px;cursor:pointer;font-weight:700}
+button:hover{background:#52202f}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:10px}
+.kpi{background:#1e1016;border:1px solid #4d2434;border-radius:12px;padding:10px}.kpi b{display:block;font-size:20px;color:#ffe58a}.kpi span{font-size:12.5px;color:#c49aa6}
+canvas{width:100%;height:auto;background:#170b10;border-radius:12px;border:1px solid #4d2434}
+.note{font-size:13.5px;color:#dcbcc6}.legend{font-size:13px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px}
+footer{max-width:1080px;margin:auto;padding:0 16px 30px;color:#b98d99;font-size:13px}
+.formula{background:#1e1016;border-radius:10px;padding:10px 12px;font-family:ui-monospace,monospace;font-size:13.5px;overflow-x:auto}
+.target{height:12px;background:#1e1016;border-radius:6px;position:relative;margin:8px 0}.target div{position:absolute;top:0;height:100%;background:#57c96b;border-radius:6px;opacity:.55}
+</style></head><body>
+<header><span class="badge">教學示意模型 · 示意</span>
+<h1>肌肉力量模型<span>MUSCLE FORCE–LENGTH</span></h1>
+<p class="sub">Hill 型肌肉模型：活化動力學 × 力–長度 × 力–速度，驅動單一肘關節。你要自己調節神經興奮（主動肌／拮抗肌），協調出穩定動作，把前臂停在目標區間。</p></header>
+<main>
+<section class="card" aria-label="控制面板"><h2>🧠 神經興奮控制</h2>
+<label>主動肌興奮 u（肱二頭肌） <output id="oAg"></output></label><input id="agonist" type="range" min="0" max="100" step="1" value="20">
+<label>拮抗肌興奮 u（肱三頭肌） <output id="oAn"></output></label><input id="antagonist" type="range" min="0" max="100" step="1" value="2">
+<label>手持負重 <output id="oLoad"></output></label><input id="load" type="range" min="0" max="15" step="0.5" value="4">
+<label>最大等長力 F<sub>max</sub> <output id="oFmax"></output></label><input id="fmax" type="range" min="400" max="3000" step="50" value="1600">
+<label>目標肘屈曲角度 <output id="oTarget"></output></label><input id="target" type="range" min="20" max="140" step="5" value="90">
+<label>羽狀角 Pennation <output id="oPen"></output></label><input id="pennation" type="range" min="0" max="35" step="1" value="12">
+<div class="row"><button id="playBtn" type="button">⏸ 暫停</button><button id="nudgeBtn" type="button">👆 輕推擾動</button><button id="resetBtn" type="button">重設姿勢</button></div>
+<p class="note">挑戰：只靠上方兩個興奮滑桿，讓肘角度停在目標 ±8° 內累積秒數。負重越大、越接近伸直（肌肉被拉長），需要的活化越高；共同收縮（兩邊都高）會讓關節變僵硬但耗力。</p>
+<div class="target" aria-hidden="true"><div id="targetBand"></div></div>
+<p class="note" id="scoreMsg" role="status"></p>
+<h2 style="margin-top:16px">🔬 單肌肉探測</h2>
+<label>肌纖維長度 L/L₀ <output id="oLen"></output></label><input id="probeLen" type="range" min="0.4" max="1.7" step="0.01" value="1">
+<label>縮短速度 v/v<sub>max</sub> <output id="oVel"></output></label><input id="probeVel" type="range" min="-0.6" max="1" step="0.02" value="0">
+<label>活化 a <output id="oAct"></output></label><input id="probeAct" type="range" min="0" max="100" step="1" value="80">
+<p class="note" id="probeMsg"></p>
+</section>
+
+<div style="display:grid;gap:14px;align-content:start">
+<section class="card"><h2>💪 肘關節即時狀態（示意）</h2><div class="kpis" id="kpis"></div></section>
+<section class="card"><h2>🦾 單關節運動</h2>
+<canvas id="arm" width="720" height="340" aria-label="肘關節與肌肉示意動畫"></canvas>
+<p class="legend"><span class="dot" style="background:#e5537a"></span>肱二頭肌（活化越亮越粗）<span class="dot" style="background:#5b8cff"></span>肱三頭肌<span class="dot" style="background:#57c96b"></span>目標角度</p></section>
+<section class="card"><h2>📈 力–長度曲線</h2>
+<canvas id="fl" width="720" height="280" aria-label="力長度曲線"></canvas>
+<p class="note">主動力量在最佳長度 L₀ 最高（肌節粗細肌絲重疊最佳）；過短或過長都下降。被動彈性力只在拉長超過 L₀ 後指數上升——零活化時只剩被動張力。</p></section>
+<section class="card"><h2>⚡ 力–速度曲線</h2>
+<canvas id="fv" width="720" height="280" aria-label="力速度曲線"></canvas>
+<p class="note">向心收縮（縮短）越快、力量越小，到 v<sub>max</sub> 時為零；離心收縮（被拉長，左側）力量可達等長的約 1.4–1.5 倍後平台化。</p></section>
+<section class="card"><h2>🌡️ 力–長度–速度曲面（熱圖）</h2>
+<canvas id="surface" width="720" height="280" aria-label="力量曲面熱圖"></canvas>
+<p class="note">橫軸長度、縱軸縮短速度，亮度為目前探測活化下的正規化力量。白點為探測點。</p>
+<p class="formula">F = F<sub>max</sub> · [ a · f<sub>L</sub>(L) · f<sub>V</sub>(v) + f<sub>passive</sub>(L) ] · cos(羽狀角)　·　da/dt = (u − a)/τ</p></section>
+</div>
+
+<section class="card wide"><h2>模型說明</h2>
+<p class="note">f<sub>L</sub> 為高斯型主動曲線、f<sub>passive</sub> 為指數型被動曲線、f<sub>V</sub> 為 Hill 雙曲線（向心）接離心平台；活化 a 以一階動力學追隨神經興奮 u（活化 τ≈25 ms、去活化 τ≈50 ms，示意值）。關節動力學含前臂＋負重慣量、重力力矩與隨角度變化的力臂。所有參數為教學示意，非醫療建議。</p></section>
+</main>
+<footer>非營利教育用途，教學示意模型；非醫療建議。本站為示意模型，不能取代專業醫療、復健或訓練評估。</footer>
+<script>
+(function(){
+"use strict";
+function clamp(v,a,b){return Math.min(b,Math.max(a,v));}
+// ---- Hill-type core (pure) ----
+function activeForceLength(lNorm,width){
+ var w=width||0.45,d=(lNorm-1)/w;return Math.exp(-d*d);
+}
+function passiveForce(lNorm){
+ if(lNorm<=1)return 0;
+ var k=4.5;return clamp((Math.exp(k*(lNorm-1))-1)/(Math.exp(k*0.55)-1)*0.55,0,1.6);
+}
+function forceVelocity(vNorm){ // v>0 shortening (concentric), v<0 lengthening (eccentric)
+ if(vNorm>=1)return 0;
+ if(vNorm>=0){var a=0.25;return (1-vNorm)/(1+vNorm/a);} // Hill hyperbola, f(0)=1
+ // eccentric: rises to plateau ~1.45
+ return 1+0.45*(1-Math.exp(vNorm/0.18)); // vNorm<0 -> between 1 and 1.45
+}
+function hillForce(opts){
+ opts=opts||{};
+ var l=opts.length==null?1:opts.length,v=opts.velocity||0,a=clamp(opts.activation==null?1:opts.activation,0,1);
+ var fmax=opts.fmax==null?1:opts.fmax,pen=(opts.pennation||0)*Math.PI/180;
+ var active=a*activeForceLength(l,opts.width)*forceVelocity(v);
+ var passive=passiveForce(l);
+ return {force:fmax*(active+passive)*Math.cos(pen),active:fmax*active*Math.cos(pen),
+  passive:fmax*passive*Math.cos(pen),normalized:(active+passive)*Math.cos(pen),
+  fl:activeForceLength(l,opts.width),fv:forceVelocity(v),fPassive:passive};
+}
+function activationStep(a,u,dt,tauAct,tauDeact){
+ var tau=u>a?(tauAct||0.025):(tauDeact||0.05);
+ return clamp(a+(u-a)*(1-Math.exp(-dt/tau)),0,1);
+}
+function forceSurface(activation,nL,nV){
+ nL=nL||25;nV=nV||21;var grid=[];
+ for(var j=0;j<nV;j++){var row=[];var v=-0.6+1.6*j/(nV-1);
+  for(var i=0;i<nL;i++){var l=0.4+1.3*i/(nL-1);row.push(hillForce({length:l,velocity:v,activation:activation}).normalized);}
+  grid.push(row);}
+ return grid;
+}
+// muscle length from elbow angle: flexion shortens biceps; 90deg ~ L0
+function bicepsLength(angleDeg){return clamp(1.28-0.0031*angleDeg,0.55,1.45);}
+function tricepsLength(angleDeg){return clamp(0.78+0.0026*angleDeg,0.6,1.4);}
+function momentArm(angleDeg){return 0.028+0.022*Math.sin(clamp(angleDeg,0,150)*Math.PI/180);} // m, peaks mid-range
+// ---- simulation state ----
+var DEFAULTS={agonist:20,antagonist:2,load:4,fmax:1600,target:90,pennation:12,
+ probeLen:1,probeVel:0,probeAct:80,angle:70,angVel:0,actAg:0.2,actAn:0.05,playing:true,score:0,time:0};
+var state=Object.assign({},DEFAULTS);
+function stepSimulation(dt,opts){
+ opts=opts||{};var s=opts.state||state;
+ var uAg=(opts.agonist==null?s.agonist:opts.agonist)/100;
+ var uAn=(opts.antagonist==null?s.antagonist:opts.antagonist)/100;
+ var load=opts.load==null?s.load:opts.load,fmax=opts.fmax==null?s.fmax:opts.fmax;
+ var pen=opts.pennation==null?s.pennation:opts.pennation;
+ s.actAg=activationStep(s.actAg,uAg,dt);
+ s.actAn=activationStep(s.actAn,uAn,dt);
+ // fiber velocity: dL/dt normalized by vmax (~ 6 L0/s schematic); flexion shortens biceps
+ var dLdtAg=-0.0031*s.angVel,dLdtAn=0.0026*s.angVel; // L0 per second (angVel deg/s)
+ var vAg=clamp(-dLdtAg/6,-0.8,1),vAn=clamp(-dLdtAn/6,-0.8,1); // shortening +
+ var fAg=hillForce({length:bicepsLength(s.angle),velocity:vAg,activation:s.actAg,fmax:fmax,pennation:pen});
+ var fAn=hillForce({length:tricepsLength(s.angle),velocity:vAn,activation:s.actAn,fmax:fmax*0.85,pennation:pen});
+ var arm=momentArm(s.angle);
+ var torqueMuscle=(fAg.force-fAn.force)*arm;
+ var forearmMass=1.4,com=0.16,hand=0.34;
+ var torqueGravity=-(forearmMass*9.81*com+load*9.81*hand)*Math.cos(s.angle*Math.PI/180-0); // angle 0 = forearm down? see below
+ // define angle 0 = fully extended downward-forward horizontal reference: gravity resists flexion most at 90deg from vertical.
+ // Here angle measured from vertical-down (0) to flexed up (150); gravity torque = -m g r sin(angle)
+ torqueGravity=-(forearmMass*com+load*hand)*9.81*Math.sin(s.angle*Math.PI/180);
+ var inertia=0.045+load*hand*hand;
+ var damping=0.55+2.2*Math.min(s.actAg,s.actAn); // co-contraction stiffens/damps
+ var acc=(torqueMuscle+torqueGravity-damping*s.angVel*Math.PI/180)/inertia; // rad/s2
+ s.angVel+=acc*180/Math.PI*dt;
+ s.angle+=s.angVel*dt;
+ if(s.angle<2){s.angle=2;s.angVel=Math.max(0,s.angVel);}
+ if(s.angle>150){s.angle=150;s.angVel=Math.min(0,s.angVel);}
+ s.time+=dt;
+ var inTarget=Math.abs(s.angle-(opts.target==null?s.target:opts.target))<=8;
+ if(inTarget)s.score+=dt;
+ s.last={fAg:fAg,fAn:fAn,torqueMuscle:torqueMuscle,torqueGravity:torqueGravity,inTarget:inTarget,
+  bicepsLen:bicepsLength(s.angle),tricepsLen:tricepsLength(s.angle),momentArm:arm};
+ return s.last;
+}
+// ---------- UI ----------
+function $(id){return document.getElementById(id);}
+function ctxOf(id){try{var c=$(id);return c&&c.getContext?c.getContext("2d"):null;}catch(e){return null;}}
+function axes(ctx,W,H,pad,xmin,xmax,ymin,ymax,label){
+ ctx.strokeStyle="#4d2434";ctx.fillStyle="#c49aa6";ctx.font="12px system-ui";
+ for(var g=0;g<=4;g++){var v=ymin+(ymax-ymin)*g/4,y=pad+(H-2*pad)*(1-g/4);
+  ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-14,y);ctx.stroke();ctx.fillText(v.toFixed(1),8,y+4);}
+ ctx.fillText(label,pad,18);ctx.fillText(xmin.toFixed(1),pad,H-10);ctx.fillText(xmax.toFixed(1),W-40,H-10);
+ return {x:function(v){return pad+(W-pad-14)*(v-xmin)/(xmax-xmin);},y:function(v){return pad+(H-2*pad)*(1-(v-ymin)/(ymax-ymin));}};
+}
+function drawFL(){
+ var ctx=ctxOf("fl");if(!ctx)return;var W=720,H=280,pad=42;ctx.clearRect(0,0,W,H);
+ var ax=axes(ctx,W,H,pad,0.4,1.7,0,1.6,"F/Fmax vs L/L0（示意）");
+ function curve(fn,color){ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2.5;
+  for(var i=0;i<=80;i++){var l=0.4+1.3*i/80;i?ctx.lineTo(ax.x(l),ax.y(fn(l))):ctx.moveTo(ax.x(l),ax.y(fn(l)));}ctx.stroke();}
+ curve(function(l){return activeForceLength(l);},"#e5537a");
+ curve(function(l){return passiveForce(l);},"#5b8cff");
+ curve(function(l){return hillForce({length:l,activation:state.probeAct/100}).normalized;},"#ffe58a");
+ ctx.lineWidth=1;ctx.strokeStyle="#fff";ctx.beginPath();ctx.moveTo(ax.x(state.probeLen),pad);ctx.lineTo(ax.x(state.probeLen),H-pad);ctx.stroke();
+ ctx.fillStyle="#e5537a";ctx.fillText("主動",pad+8,34);ctx.fillStyle="#5b8cff";ctx.fillText("被動",pad+52,34);ctx.fillStyle="#ffe58a";ctx.fillText("總力（探測活化）",pad+96,34);
+}
+function drawFV(){
+ var ctx=ctxOf("fv");if(!ctx)return;var W=720,H=280,pad=42;ctx.clearRect(0,0,W,H);
+ var ax=axes(ctx,W,H,pad,-0.6,1,0,1.6,"F/Fmax vs v/vmax（示意）");
+ ctx.beginPath();ctx.strokeStyle="#e5537a";ctx.lineWidth=3;
+ for(var i=0;i<=90;i++){var v=-0.6+1.6*i/90;i?ctx.lineTo(ax.x(v),ax.y(forceVelocity(v))):ctx.moveTo(ax.x(v),ax.y(forceVelocity(v)));}
+ ctx.stroke();ctx.lineWidth=1;ctx.strokeStyle="#4d2434";ctx.beginPath();ctx.moveTo(ax.x(0),pad);ctx.lineTo(ax.x(0),H-pad);ctx.stroke();
+ ctx.strokeStyle="#fff";ctx.beginPath();ctx.moveTo(ax.x(state.probeVel),pad);ctx.lineTo(ax.x(state.probeVel),H-pad);ctx.stroke();
+ ctx.fillStyle="#c49aa6";ctx.fillText("離心（拉長）",pad+6,H-pad-8);ctx.fillText("向心（縮短）",W-110,H-pad-8);
+}
+function drawSurface(){
+ var ctx=ctxOf("surface");if(!ctx)return;var W=720,H=280,pad=42;ctx.clearRect(0,0,W,H);
+ var grid=forceSurface(state.probeAct/100,52,34),nV=grid.length,nL=grid[0].length;
+ var cw=(W-pad-14)/nL,ch=(H-2*pad)/nV;
+ for(var j=0;j<nV;j++)for(var i=0;i<nL;i++){
+   var v=clamp(grid[j][i]/1.5,0,1);
+   ctx.fillStyle="rgb("+Math.round(30+225*v)+","+Math.round(16+120*v*v)+","+Math.round(28+60*(1-v))+")";
+   ctx.fillRect(pad+i*cw,pad+(nV-1-j)*ch,cw+1,ch+1);
+ }
+ ctx.fillStyle="#f7e9ee";ctx.font="12px system-ui";ctx.fillText("L/L0 →",W-70,H-12);ctx.fillText("v/vmax ↑",pad,18);
+ var px=pad+(W-pad-14)*(state.probeLen-0.4)/1.3,py=pad+(H-2*pad)*(1-(state.probeVel+0.6)/1.6);
+ ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.beginPath();ctx.arc(px,py,6,0,7);ctx.stroke();
+}
+function drawArm(){
+ var ctx=ctxOf("arm");if(!ctx)return;var W=720,H=340;ctx.clearRect(0,0,W,H);
+ var sx=250,sy=70,upper=120,fore=150;
+ var ex=sx,ey=sy+upper; // upper arm vertical
+ var th=state.angle*Math.PI/180; // from vertical-down, flexing forward/up
+ var hx=ex+fore*Math.sin(th),hy=ey+fore*Math.cos(th);
+ var tth=state.target*Math.PI/180,tx=ex+fore*Math.sin(tth),ty=ey+fore*Math.cos(tth);
+ ctx.strokeStyle="#57c96b";ctx.setLineDash([6,6]);ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(ex,ey);ctx.lineTo(tx,ty);ctx.stroke();ctx.setLineDash([]);
+ // muscles: biceps front, triceps back, thickness ~ activation
+ function muscle(off,color,act){
+   ctx.strokeStyle=color;ctx.lineWidth=5+act*17;ctx.lineCap="round";ctx.beginPath();
+   ctx.moveTo(sx+off,sy+14);ctx.quadraticCurveTo(ex+off*1.4,ey-46,ex+ (hx-ex)*0.18+off*0.4,ey+(hy-ey)*0.18);ctx.stroke();
+ }
+ muscle(20,"#e5537a",state.actAg);muscle(-20,"#5b8cff",state.actAn);
+ ctx.strokeStyle="#f7e9ee";ctx.lineWidth=10;ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(ex,ey);ctx.lineTo(hx,hy);ctx.stroke();
+ ctx.fillStyle="#f7e9ee";[ [sx,sy],[ex,ey],[hx,hy] ].forEach(function(p){ctx.beginPath();ctx.arc(p[0],p[1],8,0,7);ctx.fill();});
+ ctx.beginPath();ctx.arc(sx,sy-34,20,0,7);ctx.fill();
+ if(state.load>0){var r=12+state.load*1.6;ctx.fillStyle="#ffe58a";ctx.beginPath();ctx.arc(hx,hy+16,r,0,7);ctx.fill();
+  ctx.fillStyle="#26141c";ctx.font="bold 12px system-ui";ctx.fillText(state.load+"kg",hx-14,hy+20);}
+ ctx.fillStyle="#c49aa6";ctx.font="14px system-ui";
+ ctx.fillText("肘屈曲 "+state.angle.toFixed(0)+"° / 目標 "+state.target+"°",430,80);
+ ctx.fillText("二頭肌活化 "+(state.actAg*100).toFixed(0)+"%",430,108);
+ ctx.fillText("三頭肌活化 "+(state.actAn*100).toFixed(0)+"%",430,136);
+ var last=state.last||{};
+ ctx.fillText("肌肉力矩 "+(last.torqueMuscle||0).toFixed(1)+" N·m",430,164);
+ ctx.fillText("重力力矩 "+(last.torqueGravity||0).toFixed(1)+" N·m",430,192);
+ ctx.fillText(last.inTarget?"✅ 在目標區間內":"○ 尚未穩定在目標區",430,224);
+}
+function render(){
+ $("oAg").textContent=state.agonist+"%";$("oAn").textContent=state.antagonist+"%";$("oLoad").textContent=state.load+" kg";
+ $("oFmax").textContent=state.fmax+" N";$("oTarget").textContent=state.target+"°";$("oPen").textContent=state.pennation+"°";
+ $("oLen").textContent=state.probeLen.toFixed(2);$("oVel").textContent=state.probeVel.toFixed(2);$("oAct").textContent=state.probeAct+"%";
+ var probe=hillForce({length:state.probeLen,velocity:state.probeVel,activation:state.probeAct/100,fmax:state.fmax,pennation:state.pennation});
+ $("probeMsg").textContent="探測力量 "+probe.force.toFixed(0)+" N（主動 "+probe.active.toFixed(0)+" + 被動 "+probe.passive.toFixed(0)+"；fL="+probe.fl.toFixed(2)+"，fV="+probe.fv.toFixed(2)+"）";
+ var last=state.last||stepSimulation(0.0001);
+ var kpis=[[state.angle.toFixed(0)+"°","肘屈曲角度"],[state.angVel.toFixed(0)+"°/s","角速度"],
+  [(state.actAg*100).toFixed(0)+"%","二頭肌活化 a"],[last.fAg.force.toFixed(0)+" N","二頭肌力量"],
+  [last.bicepsLen.toFixed(2),"二頭肌 L/L₀"],[last.torqueMuscle.toFixed(1)+" N·m","淨肌肉力矩"],
+  [state.score.toFixed(1)+" s","目標區累積時間"],[(last.momentArm*100).toFixed(1)+" cm","力臂"]];
+ $("kpis").innerHTML=kpis.map(function(x){return '<div class="kpi"><b>'+x[0]+"</b><span>"+x[1]+"</span></div>";}).join("");
+ $("scoreMsg").textContent="已在目標 ±8° 內累積 "+state.score.toFixed(1)+" 秒（模擬 "+state.time.toFixed(1)+" 秒）。";
+ var band=$("targetBand");band.style.left=((state.target-8)/150*100)+"%";band.style.width=(16/150*100)+"%";
+ drawArm();drawFL();drawFV();drawSurface();
+}
+var fields=["agonist","antagonist","load","fmax","target","pennation","probeLen","probeVel","probeAct"];
+function syncInputs(){fields.forEach(function(f){$(f).value=state[f];});}
+fields.forEach(function(f){$(f).addEventListener("input",function(e){state[f]=parseFloat(e.target.value);render();});});
+$("playBtn").addEventListener("click",function(){state.playing=!state.playing;this.textContent=state.playing?"⏸ 暫停":"▶ 繼續";});
+$("nudgeBtn").addEventListener("click",function(){state.angVel+= (Math.random()<0.5?-1:1)*55;render();});
+$("resetBtn").addEventListener("click",function(){state.angle=70;state.angVel=0;state.actAg=0.2;state.actAn=0.05;state.score=0;state.time=0;render();});
+syncInputs();stepSimulation(0.001);render();
+var lastTs=null;
+function loop(ts){
+ if(state.playing&&ctxOf("arm")){
+   if(lastTs!=null){var dt=Math.min(0.033,(ts-lastTs)/1000);var steps=Math.max(1,Math.round(dt/0.002));
+     for(var i=0;i<steps;i++)stepSimulation(dt/steps);render();}
+   lastTs=ts;
+ } else lastTs=ts;
+ if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+}
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+window.__app={state:state,activeForceLength:activeForceLength,passiveForce:passiveForce,forceVelocity:forceVelocity,
+ hillForce:hillForce,activationStep:activationStep,forceSurface:forceSurface,bicepsLength:bicepsLength,
+ tricepsLength:tricepsLength,momentArm:momentArm,stepSimulation:stepSimulation,
+ getState:function(){return state;},render:render};
+})();
+</script></body></html>
